@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { Produto, ItemCarrinho, FormaPagamento, VendaFinalizada } from '../types';
 import { getProdutos, getProdutoPorCodigo, finalizarVenda } from '../services/api';
 import { playBeep } from '../utils/audio';
-import { BarcodeCameraScanner } from './BarcodeCameraScanner';
+import { BarcodeCameraScanner, type FeedbackLeituraProduto } from './BarcodeCameraScanner';
 
 interface PDVTabProps {
   carrinho: ItemCarrinho[];
@@ -19,6 +19,7 @@ export const PDVTab: React.FC<PDVTabProps> = ({ carrinho, setCarrinho }) => {
   // Controle da Câmera do Smartphone
   const [cameraAtiva, setCameraAtiva] = useState(false);
   const [ultimoCodigoLido, setUltimoCodigoLido] = useState<string | null>(null);
+  const [feedbackCamera, setFeedbackCamera] = useState<FeedbackLeituraProduto | null>(null);
   const [mostrarEntradaManual, setMostrarEntradaManual] = useState(false);
 
   // Estados do Modal de Pagamento
@@ -167,6 +168,22 @@ export const PDVTab: React.FC<PDVTabProps> = ({ carrinho, setCarrinho }) => {
   };
 
   // Processa o código de barras lido (seja via Câmera do Celular ou Leitor USB)
+  const notificarProdutoNaCamera = (produto: Produto) => {
+    if (produto.estoque_atual <= 0) {
+      setFeedbackCamera({
+        texto: `${produto.nome} — ESGOTADO`,
+        tipo: 'erro',
+        timestamp: Date.now(),
+      });
+    } else {
+      setFeedbackCamera({
+        texto: `${produto.nome} — R$ ${Number(produto.preco_venda).toFixed(2)}`,
+        tipo: 'sucesso',
+        timestamp: Date.now(),
+      });
+    }
+  };
+
   const processarCodigoBarras = async (codigoBruto: string) => {
     const codigo = codigoBruto.trim();
     if (!codigo) return;
@@ -181,11 +198,13 @@ export const PDVTab: React.FC<PDVTabProps> = ({ carrinho, setCarrinho }) => {
       if (produtoLocal) {
         adicionarAoCarrinho(produtoLocal);
         setUltimoCodigoLido(`${produtoLocal.nome} (${codigo})`);
+        notificarProdutoNaCamera(produtoLocal);
       } else {
         // 2. Se não estiver em cache, consulta o banco de dados
         const produtoApi = await getProdutoPorCodigo(codigo);
         adicionarAoCarrinho(produtoApi);
         setUltimoCodigoLido(`${produtoApi.nome} (${codigo})`);
+        notificarProdutoNaCamera(produtoApi);
       }
       setCodigoInput('');
     } catch (err: any) {
@@ -195,6 +214,11 @@ export const PDVTab: React.FC<PDVTabProps> = ({ carrinho, setCarrinho }) => {
         tipo: 'erro',
       });
       setUltimoCodigoLido(`Não encontrado: ${codigo}`);
+      setFeedbackCamera({
+        texto: `Produto não encontrado (${codigo})`,
+        tipo: 'erro',
+        timestamp: Date.now(),
+      });
       setCodigoInput('');
     } finally {
       setLoading(false);
@@ -292,6 +316,7 @@ export const PDVTab: React.FC<PDVTabProps> = ({ carrinho, setCarrinho }) => {
           setAtivo={setCameraAtiva}
           onScan={handleCameraScan}
           ultimoCodigoLido={ultimoCodigoLido}
+          feedbackProduto={feedbackCamera}
         />
 
         {/* Feedback de status visual */}

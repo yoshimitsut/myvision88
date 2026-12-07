@@ -1,11 +1,18 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 
+export interface FeedbackLeituraProduto {
+  texto: string;
+  tipo: 'sucesso' | 'erro';
+  timestamp: number;
+}
+
 interface BarcodeCameraScannerProps {
   onScan: (codigo: string) => void;
   ativo: boolean;
   setAtivo: (ativo: boolean) => void;
   ultimoCodigoLido?: string | null;
+  feedbackProduto?: FeedbackLeituraProduto | null;
 }
 
 interface CameraDevice {
@@ -44,6 +51,7 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({
   ativo,
   setAtivo,
   ultimoCodigoLido,
+  feedbackProduto,
 }) => {
   const [erroCamera, setErroCamera] = useState<string | null>(null);
   const [avisoSeguranca, setAvisoSeguranca] = useState<string | null>(null);
@@ -57,6 +65,7 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({
   const [zoomRange, setZoomRange] = useState<ZoomRange | null>(null);
   const [zoom, setZoom] = useState(1);
   const [feedbackLeitura, setFeedbackLeitura] = useState<string | null>(null);
+  const [feedbackTipo, setFeedbackTipo] = useState<'sucesso' | 'erro'>('sucesso');
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileScannerRef = useRef<Html5Qrcode | null>(null);
@@ -64,6 +73,33 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({
   const lastScanTimeRef = useRef<number>(0);
   const lastCodeRef = useRef<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const usaFeedbackExterno = feedbackProduto !== undefined;
+  const usaFeedbackExternoRef = useRef(usaFeedbackExterno);
+  useEffect(() => {
+    usaFeedbackExternoRef.current = usaFeedbackExterno;
+  }, [usaFeedbackExterno]);
+
+  useEffect(() => {
+    if (!feedbackProduto) return;
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    setFeedbackTipo(feedbackProduto.tipo);
+    setFeedbackLeitura(feedbackProduto.texto);
+    feedbackTimerRef.current = setTimeout(() => {
+      setFeedbackLeitura(null);
+    }, 1800);
+  }, [feedbackProduto]);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   // Referências estáveis para evitar reinicializações da câmera
   const onScanRef = useRef(onScan);
@@ -154,8 +190,12 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({
     lastScanTimeRef.current = now;
     lastCodeRef.current = cleanCode;
 
-    setFeedbackLeitura(cleanCode);
-    setTimeout(() => setFeedbackLeitura(null), 1200);
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    setFeedbackTipo('sucesso');
+    setFeedbackLeitura(usaFeedbackExternoRef.current ? `Buscando (${cleanCode})...` : cleanCode);
+    feedbackTimerRef.current = setTimeout(() => setFeedbackLeitura(null), 1500);
 
     onScanRef.current(cleanCode);
   }, []);
@@ -603,10 +643,16 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({
         )}
 
         {feedbackLeitura && (
-          <div className="scan-success-flash">
-            <span className="scan-success-check">✓</span>
+          <div className={`scan-success-flash ${feedbackTipo === 'erro' ? 'erro' : ''}`}>
+            <span className="scan-success-check">{feedbackTipo === 'erro' ? '⚠️' : '✓'}</span>
             <span>
-              Código Lido: <strong>{feedbackLeitura}</strong>
+              {usaFeedbackExterno ? (
+                <strong>{feedbackLeitura}</strong>
+              ) : (
+                <>
+                  Código Lido: <strong>{feedbackLeitura}</strong>
+                </>
+              )}
             </span>
           </div>
         )}
